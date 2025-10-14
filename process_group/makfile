@@ -1,0 +1,16 @@
+# Makefile
+CXX = nvcc
+CXXFLAGS = -std=c++17 -O2
+NCCL_HOME = /usr/local/cuda  # or /usr/local/nccl - adjust to your NCCL installation
+INCLUDES = -I$(NCCL_HOME)/include
+LIBS = -L$(NCCL_HOME)/lib64 -lnccl -lcudart
+
+all: master
+
+master: master.cpp components.cpp
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -o master master.cpp components.cpp $(LIBS)
+
+clean:
+	rm -f master nccl_id.bin
+
+.PHONY: all clean

@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/home/blu-bridge015/Desktop/parallelism/process_group/build/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
