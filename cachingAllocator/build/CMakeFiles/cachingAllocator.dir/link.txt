@@ -1,0 +1,1 @@
+/usr/bin/c++ CMakeFiles/cachingAllocator.dir/cachingAllocator.cpp.o CMakeFiles/cachingAllocator.dir/test.cpp.o -o cachingAllocator  -lcudart
