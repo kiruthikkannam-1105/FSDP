@@ -13,6 +13,10 @@
 // -----------------------------
 
 
+//splitting not happening properly
+//Binning is still not yet implemented
+
+
 
 
 CachingAllocator::CachingAllocator()
@@ -69,23 +73,27 @@ Block* CachingAllocator::maybeSplitBlock(std::multiset<Block*, CompareBySize>& p
     assert(block); 
     if (block->size < requested_size) return nullptr; // shouldn't happen
 
-    size_t remaining = block->size - roundMemorySize(requested_size);
+    size_t rsize=roundMemorySize(requested_size);
+
+
+    size_t remaining = block->size - rsize;
     if (remaining < MIN_SPLIT || !isround(remaining)) {
         // Not worth splitting: allocate whole block
         block->active = true;
-        return block;
+        return nullptr;
     }
  
     // Split: original block becomes the allocated part; create remainder block
     void* allocated_addr = block->addr;
-    void* remainder_addr = reinterpret_cast<void*>(reinterpret_cast<char*>(block->addr) + requested_size);
+    void* remainder_addr = reinterpret_cast<void*>(reinterpret_cast<char*>(block->addr) + rsize);
 
     // modify existing block to be the allocated portion
-    block->size = requested_size;
+    block->size = rsize;
     block->active = true;
 
+    
     // create remainder Block
-    Block* rem = new Block(remainder_addr, remaining, block->pool_type, block->stream);
+    Block* rem = new Block(remainder_addr, remaining, block->pool_type, false, block->stream);
     rem->active = false;
 
     // link prev/next for possible future merging; keep them within same allocation context
@@ -94,8 +102,13 @@ Block* CachingAllocator::maybeSplitBlock(std::multiset<Block*, CompareBySize>& p
     if (block->next) block->next->prev = rem;
     block->next = rem;
 
+    // StreamInternal &internal=stream_to_cache_[block->stream];
+    
+    // pool.insert(rem);
+    // internal.all_blocks.push_back(rem);
     // Add remainder into the stream's pool (we must know which pool container — caller will handle)
-    return block;
+    total_free_.fetch_add(rem->size, std::memory_order_relaxed);
+    return rem;
 }
 
 /*
@@ -111,12 +124,12 @@ Block* CachingAllocator::allocNewBlock(size_t size, cudaStream_t stream, PoolTyp
         throw std::runtime_error(os.str());
     }
 
-    Block* b = new Block(dev_ptr, sizeRounded, pool_type, stream);
+    Block* b = new Block(dev_ptr, sizeRounded, pool_type, true, stream);
 
     // record ownership in stream_to_cache_
     {
         // lock briefly to push into all_blocks
-        std::lock_guard<std::mutex> lk(mutex_);
+        // std::lock_guard<std::mutex> lk(mutex_);
         // find or create internal stream entry
         auto it = stream_to_cache_.find(stream);
         if (it == stream_to_cache_.end()) {
@@ -145,77 +158,98 @@ size_t CachingAllocator::memoryFree() const {
 }
 
 
-// Block* CachingAllocator::allocateMemory(size_t size, cudaStream_t stream) {
-//     if (size == 0) return nullptr;
+Block* CachingAllocator::allocateMemory(size_t size, cudaStream_t stream) {
+    if (size == 0) return nullptr;
 
-//     size_t rsize = roundMemorySize(size);
-//     PoolType pool_type = selectPoolType(rsize);
+    size_t rsize = roundMemorySize(size);
+    PoolType pool_type = selectPoolType(rsize);
 
-//     std::lock_guard<std::mutex> lk(mutex_);
+    std::lock_guard<std::mutex> lk(mutex_);
 
-//     // ensure stream entry exists
-//     auto sit = stream_to_cache_internal_.find(stream);
-//     if (sit == stream_to_cache_internal_.end()) {
-//         stream_to_cache_internal_.emplace(stream, StreamInternal{});
-//         sit = stream_to_cache_internal_.find(stream);
-//     }
-//     StreamInternal &internal = sit->second;
+    // ensure stream entry exists
+    auto sit = stream_to_cache_.find(stream);
+    if (sit == stream_to_cache_.end()) {
+        stream_to_cache_.emplace(stream, StreamInternal{});
+        sit = stream_to_cache_.find(stream);
+    }
+    StreamInternal &internal = sit->second;
+    // std::cout<<"1st checkpoint "<<std::endl;
 
-//     std::multiset<Block*, CompareBySize> &pool =
-//         (pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
+    std::multiset<Block*, CompareBySize> &pool =
+        (pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
+    
+    // std::cout<<"2nd checkpoint "<<std::endl;   
 
-//     Block* candidate = findBestFit(pool, rsize);
-//     if (candidate) {
-//         // remove candidate from pool
-//         pool.erase(pool.find(candidate));
+    Block* candidate = findBestFit(pool, rsize);
+    // std::cout<<candidate<<std::endl;
+    if (candidate) {
+        // remove candidate from pool
+        pool.erase(pool.find(candidate));
 
-//         // if splitting is beneficial
-//         size_t orig_size = candidate->size;
-//         if (orig_size > rsize && (orig_size - rsize) >= MIN_SPLIT) {
-//             // perform split: candidate becomes allocated portion
-//             void* allocated_addr = candidate->addr;
-//             void* rem_addr = reinterpret_cast<void*>(reinterpret_cast<char*>(candidate->addr) + rsize);
+        // if splitting is beneficial
+        // size_t orig_size = candidate->size;
+        // if (orig_size > rsize && (orig_size - rsize) >= MIN_SPLIT) {
+        //     // perform split: candidate becomes allocated portion
+        //     void* allocated_addr = candidate->addr;
+        //     void* rem_addr = reinterpret_cast<void*>(reinterpret_cast<char*>(candidate->addr) + rsize);
 
-//             // create remainder block
-//             Block* remainder = new Block(rem_addr, orig_size - rsize, candidate->pool_type, candidate->stream);
-//             remainder->active = false;
+        //     // create remainder block
+        //     Block* remainder = new Block(rem_addr, orig_size - rsize, candidate->pool_type, candidate->stream);
+        //     remainder->active = false;
 
-//             // link
-//             remainder->prev = candidate;
-//             remainder->next = candidate->next;
-//             if (candidate->next) candidate->next->prev = remainder;
-//             candidate->next = remainder;
+        //     // link
+        //     remainder->prev = candidate;
+        //     remainder->next = candidate->next;
+        //     if (candidate->next) candidate->next->prev = remainder;
+        //     candidate->next = remainder;
 
-//             // update candidate
-//             candidate->size = rsize;
-//             candidate->active = true;
+        //     // update candidate
+        //     candidate->size = rsize;
+        //     candidate->active = true;
 
-//             // insert remainder into pool
-//             pool.insert(remainder);
+        //     // insert remainder into pool
+        //     pool.insert(remainder);
 
-//             // ensure remainder is recorded in all_blocks list
-//             internal.all_blocks.push_back(remainder);
-//         } else {
-//             candidate->active = true;
-//         }
+        //     // ensure remainder is recorded in all_blocks list
+        //     internal.all_blocks.push_back(remainder);
+        // } else {
+        //     candidate->active = true;
+        // }
 
-//         // Update counters
-//         total_free_.fetch_sub(candidate->size, std::memory_order_relaxed);
+        // // Update counters
+        // total_free_.fetch_sub(candidate->size, std::memory_order_relaxed);
 
-//         return candidate;
-//     }
+        // return candidate;
 
-//     // Cache miss -> allocate new block from GPU
-//     try {
-//         Block* nb = allocNewBlock(rsize, pool_type, stream);
-//         nb->active = true;
-//         // ensure new block is recorded (allocNewBlock added to all_blocks)
-//         return nb;
-//     } catch (...) {
-//         // allocation failed: rethrow (caller can handle)
-//         throw;
-//     }
-// }
+
+        Block* rem=maybeSplitBlock(pool,candidate,rsize);
+        if(rem!=nullptr){
+            internal.all_blocks.push_back(rem);
+            pool.insert(rem);
+        }
+        total_free_.fetch_sub(candidate->size, std::memory_order_relaxed); 
+        return candidate;
+    }
+
+    // std::cout<<"end"<<std::endl;
+
+    // Cache miss -> allocate new block from GPU
+    try {
+        // std::cout<<"1st"<<std::endl;
+        Block* nb = allocNewBlock(rsize,stream,pool_type);
+        nb->active = true;
+
+        // std::cout<<"2nd"<<std::endl;
+
+        internal.all_blocks.push_back(nb);
+        // ensure new block is recorded (allocNewBlock added to all_blocks)
+        return nb;
+    } catch (...) {
+        // allocation failed: rethrow (caller can handle)
+        std::cout<<"error"<<std::endl;
+        throw;
+    }
+}
 
 // /*
 //  * freeMemory:
@@ -223,73 +257,144 @@ size_t CachingAllocator::memoryFree() const {
 //  * - attempts to merge with adjacent free blocks (if they exist and are from same stream)
 //  * - inserts into appropriate pool
 //  */
-// void CachingAllocator::freeMemory(Block* block) {
-//     if (!block) return;
+void CachingAllocator::freeMemory(Block* block) {
+    if (!block) return;
 
-//     std::lock_guard<std::mutex> lk(mutex_);
+    std::lock_guard<std::mutex> lk(mutex_);
 
-//     if (!block->active) {
-//         // double free — warn and ignore
-//         std::cerr << "[CachingAllocator] warning: double free or freeing an already free block at " << block->addr << '\n';
-//         return;
-//     }
+    if (!block->active) {
+        // double free — warn and ignore
+        std::cerr << "[CachingAllocator] warning: double free or freeing an already free block at " << block->addr << '\n';
+        return;
+    }
 
-//     block->active = false;
-//     total_free_.fetch_add(block->size, std::memory_order_relaxed);
+    block->active = false;
+    total_free_.fetch_add(block->size, std::memory_order_relaxed);
 
-//     // find the stream cache
-//     auto sit = stream_to_cache_internal_.find(block->stream);
-//     if (sit == stream_to_cache_internal_.end()) {
-//         // If stream not found, create entry
-//         stream_to_cache_internal_.emplace(block->stream, StreamInternal{});
-//         sit = stream_to_cache_internal_.find(block->stream);
-//     }
-//     StreamInternal &internal = sit->second;
-//     auto &pool = (block->pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
+    // find the stream cache
+    auto sit = stream_to_cache_.find(block->stream);
+    if (sit == stream_to_cache_.end()) {
+        // If stream not found, create entry
+        stream_to_cache_.emplace(block->stream, StreamInternal{});
+        sit = stream_to_cache_.find(block->stream);
+    }
+    StreamInternal &internal = sit->second;
+    auto &pool = (block->pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
 
-//     // Attempt merge with previous block
-//     if (block->prev && !block->prev->active && block->prev->stream == block->stream) {
-//         // Remove prev from its pool (if it was present)
-//         auto &prev_pool = (block->prev->pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
-//         auto pit = prev_pool.find(block->prev);
-//         if (pit != prev_pool.end()) prev_pool.erase(pit);
+    // Attempt merge with previous block
+    // if (block->prev && !block->prev->active && block->prev->stream == block->stream) {
+    //     // Remove prev from its pool (if it was present)
+    //     auto &prev_pool = (block->prev->pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
+    //     auto pit = prev_pool.find(block->prev);
+    //     if (pit != prev_pool.end()) prev_pool.erase(pit);
 
-//         // merge prev <- block
-//         block->prev->size += block->size;
-//         block->prev->next = block->next;
-//         if (block->next) block->next->prev = block->prev;
+    //     // merge prev <- block
+    //     block->prev->size += block->size;
+    //     block->prev->next = block->next;
+    //     if (block->next) block->next->prev = block->prev;
 
-//         // delete block structure (we keep prev as the merged block)
-//         // remove block from all_blocks vector (lazy removal)
-//         // We won't call cudaFree here because merged block still refers to same base addr
-//         // remove block pointer from internal.all_blocks
-//         auto it = std::find(internal.all_blocks.begin(), internal.all_blocks.end(), block);
-//         if (it != internal.all_blocks.end()) internal.all_blocks.erase(it);
-//         delete block;
-//         block = block->prev;
-//     }
+    //     // delete block structure (we keep prev as the merged block)
+    //     // remove block from all_blocks vector (lazy removal)
+    //     // We won't call cudaFree here because merged block still refers to same base addr
+    //     // remove block pointer from internal.all_blocks
+    //     auto it = std::find(internal.all_blocks.begin(), internal.all_blocks.end(), block);
+    //     if (it != internal.all_blocks.end()) internal.all_blocks.erase(it);
+    //     delete block;
+    //     block = block->prev;
+    // }
 
-//     // Attempt merge with next block
-//     if (block->next && !block->next->active && block->next->stream == block->stream) {
-//         auto &next_pool = (block->next->pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
-//         auto nit = next_pool.find(block->next);
-//         if (nit != next_pool.end()) next_pool.erase(nit);
+    // // Attempt merge with next block
+    // if (block->next && !block->next->active && block->next->stream == block->stream) {
+    //     auto &next_pool = (block->next->pool_type == PoolType::SMALL) ? internal.small_pool : internal.large_pool;
+    //     auto nit = next_pool.find(block->next);
+    //     if (nit != next_pool.end()) next_pool.erase(nit);
 
-//         // merge block <- next
-//         block->size += block->next->size;
-//         Block* nextb = block->next;
-//         block->next = nextb->next;
-//         if (nextb->next) nextb->next->prev = block;
+    //     // merge block <- next
+    //     block->size += block->next->size;
+    //     Block* nextb = block->next;
+    //     block->next = nextb->next;
+    //     if (nextb->next) nextb->next->prev = block;
 
-//         // remove nextb from all_blocks
-//         auto it = std::find(internal.all_blocks.begin(), internal.all_blocks.end(), nextb);
-//         if (it != internal.all_blocks.end()) internal.all_blocks.erase(it);
-//         delete nextb;
-//     }
+    //     // remove nextb from all_blocks
+    //     auto it = std::find(internal.all_blocks.begin(), internal.all_blocks.end(), nextb);
+    //     if (it != internal.all_blocks.end()) internal.all_blocks.erase(it);
+    //     delete nextb;
+    // }
 
-//     // Insert the (possibly merged) block into pool
-//     pool.insert(block);
-// }
+
+
+    Block* toDelete = nullptr;
+    while ((toDelete = mergeBlockPrev(block,block->pool_type, internal)) != nullptr) {
+        pool.erase(toDelete);
+        delete toDelete;
+    }
+    // merge next in a loop
+    while ((toDelete = mergeBlockNext(block,block->pool_type, internal)) != nullptr) {
+        pool.erase(toDelete);
+        delete toDelete;
+    }
+
+    // Insert the (possibly merged) block into pool
+    pool.insert(block);
+
+}
+
+Block* CachingAllocator::mergeBlockPrev(Block*& block,PoolType pool_type,StreamInternal &internal){
+    if(!block){
+        return nullptr;
+    }
+    Block* block_delete=nullptr;
+    if(block->prev!=nullptr && !block->prev->active && block->prev->stream==block->stream){
+        Block *prevBlock=block->prev;
+        int64_t totSize=block->size+block->prev->size;
+
+        if(totSize%ALIGNMENT!=0) return nullptr;
+
+        prevBlock->size+=block->size;
+        if(block->next!=nullptr){
+            prevBlock->next=block->next;
+            block->next->prev=prevBlock;
+            block->next=nullptr;
+        }else{
+            prevBlock->next=nullptr;
+        }
+        block->prev=nullptr;
+        auto it=std::find(internal.all_blocks.begin(),internal.all_blocks.end(),block);
+        if(it != internal.all_blocks.end()) internal.all_blocks.erase(it);
+        block_delete=block;
+        block=prevBlock;
+    }
+
+    return block_delete;
+}
+
+Block* CachingAllocator::mergeBlockNext(Block* block,PoolType pool_type,StreamInternal &internal){
+    if(!block){
+        return nullptr;
+    }
+    Block* block_delete=nullptr;
+    if(block->next!=nullptr && !block->next->active && block->next->stream==block->stream){
+        Block *nextBlock=block->next;
+        int64_t totSize=block->size+block->next->size;
+
+        if(totSize%ALIGNMENT!=0) return nullptr;
+
+        block->size+=nextBlock->size;
+
+        if(nextBlock->next!=nullptr){
+            block->next=nextBlock->next;
+            nextBlock->next->prev=block;
+            nextBlock->next=nullptr;
+        }else{
+            block->next=nullptr;
+        }
+        nextBlock->prev=nullptr;
+        auto it=std::find(internal.all_blocks.begin(),internal.all_blocks.end(),nextBlock);
+        if(it != internal.all_blocks.end()) internal.all_blocks.erase(it);
+        block_delete=nextBlock;
+    }
+    return block_delete;
+}
 
 /*
  * Force an allocation from GPU (explicit API)
@@ -313,7 +418,7 @@ void CachingAllocator::emptyCache(Device device) {
     for (auto &entry : stream_to_cache_) {
         StreamInternal &internal = entry.second;
         for (Block* b : internal.all_blocks) {
-            if (b->addr) {
+            if (b->addr && b->owns_memory) {
                 cudaError_t err = cudaFree(b->addr);
                 if (err != cudaSuccess) {
                     std::cerr << "[CachingAllocator] cudaFree failed for " << b->addr
@@ -360,7 +465,7 @@ void CachingAllocator::printStats() const {
 /*
  * Check if block currently allocated
  */
-bool CachingAllocator::isAllocated(Block* block) const {
+bool CachingAllocator::isAllocated(Block* block) {
     if (!block) return false;
     return block->active;
 }

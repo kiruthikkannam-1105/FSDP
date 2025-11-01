@@ -30,11 +30,12 @@ struct Block {
     size_t size;           // Size in bytes
     bool active;           // In-use or free
     PoolType pool_type;    // Pool type
+    bool owns_memory;
     Block* prev;           // For merge/split
     Block* next;
     cudaStream_t stream;   // Associated CUDA stream
 
-    Block(void* a = nullptr, size_t s = 0, PoolType p = PoolType::SMALL, cudaStream_t str = 0)
+    Block(void* a = nullptr, size_t s = 0, PoolType p = PoolType::SMALL,bool owns_memory=false, cudaStream_t str = 0)
         : addr(a), size(s), active(false), pool_type(p), prev(nullptr), next(nullptr), stream(str) {}
 };
 
@@ -106,11 +107,14 @@ public:
     size_t memoryAllocated() const;
     size_t memoryFree() const;
     void printStats() const;
-    Block* allocNewBlock(size_t size, cudaStream_t stream, PoolType pool_type=PoolType::SMALL);
+    // Block* allocNewBlock(size_t size, cudaStream_t stream, PoolType pool_type=PoolType::SMALL);
 
     // Utilities
     size_t roundMemorySize(size_t size) const; //
-    bool isAllocated(Block* block) const; //
+    bool isAllocated(Block* block); //
+
+    Block* mergeBlockPrev(Block*& block,PoolType pool_type,StreamInternal &internal);
+    Block* mergeBlockNext(Block* block,PoolType pool_type,StreamInternal &internal);
 
 private:
     mutable std::mutex mutex_;  // Thread-safe operations
@@ -128,7 +132,7 @@ private:
     void mergeBlock(Block* block);
 
     // Allocate new block from GPU
-    // Block* allocNewBlock(size_t size, cudaStream_t stream, PoolType pool_type=PoolType::SMALL);
+    Block* allocNewBlock(size_t size, cudaStream_t stream, PoolType pool_type=PoolType::SMALL);
 
     // Determine pool type
     PoolType selectPoolType(size_t size) const;

@@ -111,6 +111,15 @@ cachingAllocator_EXTERNAL_OBJECTS =
 cachingAllocator: CMakeFiles/cachingAllocator.dir/cachingAllocator.cpp.o
 cachingAllocator: CMakeFiles/cachingAllocator.dir/test.cpp.o
 cachingAllocator: CMakeFiles/cachingAllocator.dir/build.make
+cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libtorch.so
+cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libc10.so
+cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libkineto.a
+cachingAllocator: /usr/local/cuda/lib64/libnvrtc.so
+cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libc10_cuda.so
+cachingAllocator: /home/blu-bridge015/Desktop/parallelism/Tensor-Implementations/lib/libtensor.so
+cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libc10_cuda.so
+cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libc10.so
+cachingAllocator: /usr/local/cuda/lib64/libcudart.so
 cachingAllocator: CMakeFiles/cachingAllocator.dir/link.txt
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Linking CXX executable cachingAllocator"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/cachingAllocator.dir/link.txt --verbose=$(VERBOSE)
