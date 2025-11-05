@@ -1726,3 +1726,48 @@ events:
         12.6
       exitCode: 0
 ...
+
+---
+events:
+  -
+    kind: "try_run-v1"
+    backtrace:
+      - "/usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/share/cmake/Caffe2/public/cuda.cmake:99 (try_run)"
+      - "/usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/share/cmake/Caffe2/Caffe2Config.cmake:86 (include)"
+      - "/usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/share/cmake/Torch/TorchConfig.cmake:68 (find_package)"
+      - "CMakeLists.txt:9 (find_package)"
+    directories:
+      source: "/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp"
+      binary: "/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp"
+    cmakeVariables:
+      CMAKE_CUDA_ARCHITECTURES: "52"
+      CMAKE_CXX_FLAGS: ""
+      CMAKE_CXX_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+      CMAKE_MODULE_PATH: "/usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/share/cmake/Caffe2;/usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/share/cmake/Caffe2/public/../Modules_CUDA_fix"
+    buildResult:
+      variable: "compile_result"
+      cached: true
+      stdout: |
+        Change Dir: '/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp'
+        
+        Run Build Command(s): /home/blu-bridge015/.local/lib/python3.10/site-packages/cmake/data/bin/cmake -E env VERBOSE=1 /usr/bin/gmake -f Makefile cmTC_d419e/fast
+        gmake[1]: Entering directory '/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp'
+        /usr/bin/gmake  -f CMakeFiles/cmTC_d419e.dir/build.make CMakeFiles/cmTC_d419e.dir/build
+        gmake[2]: Entering directory '/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp'
+        Building CXX object CMakeFiles/cmTC_d419e.dir/detect_cuda_version.cc.o
+        /usr/bin/c++  -I/usr/local/cuda/include  -o CMakeFiles/cmTC_d419e.dir/detect_cuda_version.cc.o -c /home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/detect_cuda_version.cc
+        Linking CXX executable cmTC_d419e
+        /home/blu-bridge015/.local/lib/python3.10/site-packages/cmake/data/bin/cmake -E cmake_link_script CMakeFiles/cmTC_d419e.dir/link.txt --verbose=1
+        /usr/bin/c++ CMakeFiles/cmTC_d419e.dir/detect_cuda_version.cc.o -o cmTC_d419e  -Wl,-rpath,/usr/local/cuda/lib64 /usr/local/cuda/lib64/libcudart.so
+        gmake[2]: Leaving directory '/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp'
+        gmake[1]: Leaving directory '/home/blu-bridge015/Desktop/parallelism/cachingAllocator/build/CMakeFiles/CMakeTmp'
+        
+      exitCode: 0
+    runResult:
+      variable: "run_result"
+      cached: true
+      stdout: |
+        12.6
+      exitCode: 0
+...

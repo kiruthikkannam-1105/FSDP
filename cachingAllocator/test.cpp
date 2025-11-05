@@ -1,87 +1,95 @@
 #include "cachingAllocator.hpp"
 #include <cuda_runtime.h>
 #include <iostream>
-#include <vector>
-#include <random>
-#include <chrono>
-
-size_t getCudaUsedMB() {
-    size_t freeMem, totalMem;
-    cudaMemGetInfo(&freeMem, &totalMem);
-    return (totalMem - freeMem) / (1024 * 1024);
-}
+#include "/home/blu-bridge015/Desktop/parallelism/Tensor-Implementations/include/TensorLib.h"
 
 int main() {
-    const size_t numBlocks = 1000;
-    const size_t maxBlockSize = 10 * 1024 * 1024; // up to 10 MB
-
-    std::vector<void*> rawPointers;
-    rawPointers.reserve(numBlocks);
-
-    std::mt19937 rng(1234);
-    std::uniform_int_distribution<size_t> dist(1 * 1024 * 1024, maxBlockSize);
-
-    std::cout << "=== RAW cudaMalloc allocation ===\n";
-    for (size_t i = 0; i < numBlocks; ++i) {
-        size_t size = dist(rng);
-        void* ptr = nullptr;
-        cudaMalloc(&ptr, size);
-        rawPointers.push_back(ptr);
-    }
-
-    std::cout << "[Raw cudaMalloc] Memory used (fragmented): " << getCudaUsedMB() << " MB\n";
-
-    // Free every other block to simulate fragmentation
-    for (size_t i = 0; i < rawPointers.size(); i += 2) {
-        cudaFree(rawPointers[i]);
-        rawPointers[i] = nullptr;
-    }
-
-    std::cout << "[Raw cudaMalloc] Memory used after partial free: " << getCudaUsedMB() << " MB\n";
-
-    for (void* ptr : rawPointers) {
-        if (ptr) cudaFree(ptr);
-    }
-
-    std::cout << "\n=== Using CachingAllocator ===\n";
+    // -----------------------------
+    // Initialize caching allocator
+    // -----------------------------
     CachingAllocator ca;
 
-    std::vector<Block*> blocks;
-    blocks.reserve(numBlocks);
+    // -----------------------------
+    // Create CUDA streams
+    // -----------------------------
+    cudaStream_t stream1, stream2;
+    cudaStreamCreate(&stream1);
+    cudaStreamCreate(&stream2);
 
-    for (size_t i = 0; i < numBlocks; ++i) {
-        size_t size = dist(rng);
-        Block* b = ca.allocateMemory(size, 0);
-        blocks.push_back(b);
-    }
-
-    std::cout << "[CachingAllocator] Memory used (after first allocation): " << getCudaUsedMB() << " MB\n";
-
-    // Free every other block to simulate fragmentation
-    for (size_t i = 0; i < blocks.size(); i += 2) {
-        ca.freeMemory(blocks[i]);
-    }
-
-    std::cout << "[CachingAllocator] Memory used (after partial free): " << getCudaUsedMB() << " MB\n";
-
-    // Allocate again to reuse cached blocks
-    for (size_t i = 0; i < blocks.size(); i += 2) {
-        Block* b = ca.allocateMemory(dist(rng), 0);
-        blocks[i] = b;
-    }
-
-    std::cout << "[CachingAllocator] Memory used (after reuse): " << getCudaUsedMB() << " MB\n";
-
+    std::cout << "=== Before Any Allocation ===" << std::endl;
     ca.printStats();
+    // Expected:
+    // Total allocated: 0, Total free: 0, Streams cached: 0
 
-    // Free all at the end
-    for (Block* b : blocks) {
-        ca.freeMemory(b);
-    }
+    // -----------------------------
+    // Tensor allocation
+    // -----------------------------
+    OwnTensor::Shape shape;
+    shape.dims = {4, 4}; // 4x4 tensor
 
+    std::cout << "\n--- Allocate tensor1 (requires_grad, caching on stream1) ---" << std::endl;
+    OwnTensor::Tensor tensor1(shape, OwnTensor::Dtype::Float32,
+                              OwnTensor::DeviceIndex(OwnTensor::Device::CUDA),
+                              true, true, stream1, &ca);
+    ca.printStats();
+    // Expected: Total allocated ~1024, Streams cached: 1
+
+    std::cout << "\n--- Allocate tensor2 (no grad, caching on stream2) ---" << std::endl;
+    OwnTensor::Tensor tensor2(shape, OwnTensor::Dtype::Float32,
+                              OwnTensor::DeviceIndex(OwnTensor::Device::CUDA),
+                              false, true, stream2, &ca);
+    ca.printStats();
+    // Expected: Total allocated ~1536, Streams cached: 2
+
+    std::cout << "\n--- Allocate tensor3 (requires_grad, caching on stream1) ---" << std::endl;
+    OwnTensor::Tensor tensor3(shape, OwnTensor::Dtype::Float32,
+                              OwnTensor::DeviceIndex(OwnTensor::Device::CUDA),
+                              true, true, stream1, &ca);
+    ca.printStats();
+    // Expected: Total allocated ~2560, Streams cached: 2
+
+    // -----------------------------
+    // Free some tensors (merge test)
+    // -----------------------------
+    std::cout << "\n--- Free tensor1 and tensor3 ---" << std::endl;
+    tensor1 = OwnTensor::Tensor(); // releases shared_ptr
+    tensor3 = OwnTensor::Tensor(); // releases shared_ptr
+    ca.printStats();
+    // Expected: Total allocated ~2560, Total free ~tensor1+tensor3 size, Streams cached: 2
+
+    // -----------------------------
+    // Allocate another tensor (splitting test)
+    // -----------------------------
+    std::cout << "\n--- Allocate tensor4 (same size as previous) ---" << std::endl;
+    OwnTensor::Tensor tensor4(shape, OwnTensor::Dtype::Float32,
+                              OwnTensor::DeviceIndex(OwnTensor::Device::CUDA),
+                              false, true, stream1, &ca);
+    ca.printStats();
+    // Expected: Total allocated increases if block reused partially (splitting)
+
+    // -----------------------------
+    // Free remaining tensors
+    // -----------------------------
+    std::cout << "\n--- Free tensor2 and tensor4 ---" << std::endl;
+    tensor2 = OwnTensor::Tensor();
+    tensor4 = OwnTensor::Tensor();
+    ca.printStats();
+    // Expected: Total allocated same as before, Total free increases
+
+    // -----------------------------
+    // Empty the cache (final cleanup)
+    // -----------------------------
+    std::cout << "\n--- Empty the cache ---" << std::endl;
     ca.emptyCache(Device::CUDA);
+    ca.printStats();
+    // Expected:
+    // Total allocated: 0, Total free: 0, Streams cached: 0
 
-    std::cout << "[CachingAllocator] Memory used after emptyCache: " << getCudaUsedMB() << " MB\n";
+    // -----------------------------
+    // Cleanup streams
+    // -----------------------------
+    cudaStreamDestroy(stream1);
+    cudaStreamDestroy(stream2);
 
     return 0;
 }

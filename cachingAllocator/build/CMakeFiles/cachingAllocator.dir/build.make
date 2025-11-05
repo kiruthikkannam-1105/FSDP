@@ -111,6 +111,7 @@ cachingAllocator_EXTERNAL_OBJECTS =
 cachingAllocator: CMakeFiles/cachingAllocator.dir/cachingAllocator.cpp.o
 cachingAllocator: CMakeFiles/cachingAllocator.dir/test.cpp.o
 cachingAllocator: CMakeFiles/cachingAllocator.dir/build.make
+cachingAllocator: /usr/local/cuda/lib64/libcudart.so
 cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libtorch.so
 cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libc10.so
 cachingAllocator: /usr/libtorch-shared-with-deps-2.8.0+cu126/libtorch/lib/libkineto.a

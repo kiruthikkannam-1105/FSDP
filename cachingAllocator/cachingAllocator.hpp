@@ -7,6 +7,8 @@
 #include <cuda_runtime.h>
 #include <iostream>
 #include <vector>
+#include <unordered_set>
+// #include "/home/blu-bridge015/Desktop/parallelism/Tensor-Implementations/include/TensorLib.h"
 
 /*
  * Production-Level FSDP Caching Allocator
@@ -16,7 +18,7 @@
  * - Best-fit allocation with splitting/merging
  * - Lazy GPU allocation
  * - Memory rounding & alignment
- * - Detailed memory statistics
+ * - Detailed memory stati  stics
  */
 
 enum class Device { CPU, CUDA };
@@ -92,10 +94,10 @@ public:
     ~CachingAllocator();
 
     // Allocate memory for FSDP parameter
-    Block* allocateMemory(size_t size, cudaStream_t stream); 
+    void* allocateMemory(size_t size, cudaStream_t stream); 
 
     // Free memory (return to cache, not GPU)
-    void freeMemory(Block* block);
+    void freeMemory(void* ptr);
 
     // Force allocate memory from GPU
     Block* requestMemory(size_t size, PoolType pool_type, cudaStream_t stream); //
@@ -115,18 +117,21 @@ public:
 
     Block* mergeBlockPrev(Block*& block,PoolType pool_type,StreamInternal &internal);
     Block* mergeBlockNext(Block* block,PoolType pool_type,StreamInternal &internal);
+    Block* findBlock(void* ptr);
 
 private:
     mutable std::mutex mutex_;  // Thread-safe operations
     std::unordered_map<cudaStream_t, StreamInternal> stream_to_cache_;
     std::atomic<size_t> total_allocated_;
     std::atomic<size_t> total_free_;
+    std::unordered_map<void*, Block*> ptr_to_block_;
+    std::unordered_set<void*> freed_addrs;
 
     // Find best-fit block in pool
     Block* findBestFit(std::multiset<Block*, CompareBySize>& pool, size_t size);
 
     // Split block if requested size < block size
-    Block* maybeSplitBlock(std::multiset<Block*, CompareBySize>& pool, Block* block, size_t requested_size);
+    Block* maybeSplitBlock(Block* block, size_t requested_size);
 
     // Merge adjacent free blocks
     void mergeBlock(Block* block);
@@ -136,4 +141,5 @@ private:
 
     // Determine pool type
     PoolType selectPoolType(size_t size) const;
+    
 };
